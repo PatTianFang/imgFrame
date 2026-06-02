@@ -31,13 +31,14 @@ void main() {
       );
       expect(rendered, isNotNull);
       expect(rendered!.width, isNot(1440));
+      final topLeftPixel = rendered.getPixel(0, 0);
+      expect(topLeftPixel.a, 255);
       if (style == FrameStyle.whiteInfo) {
         expect(rendered.width, photo.width);
         expect(rendered.height, greaterThan(photo.height));
-        final sourcePixel = rendered.getPixel(0, 0);
-        expect(sourcePixel.r, 82);
-        expect(sourcePixel.g, 124);
-        expect(sourcePixel.b, 168);
+        expect(topLeftPixel.r, 82);
+        expect(topLeftPixel.g, 124);
+        expect(topLeftPixel.b, 168);
       } else {
         expect(rendered.width, greaterThan(photo.width));
         expect(rendered.height, greaterThan(photo.height));

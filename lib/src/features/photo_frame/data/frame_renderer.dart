@@ -65,19 +65,7 @@ class FrameRenderer {
       options: options,
     );
 
-    final background = _blurredCover(
-      source,
-      layout.canvasWidth,
-      layout.canvasHeight,
-    );
-    img.fillRect(
-      background,
-      x1: 0,
-      y1: 0,
-      x2: layout.canvasWidth - 1,
-      y2: layout.canvasHeight - 1,
-      color: _rgba(12, 18, 14, 116),
-    );
+    final background = _softGlowBackground(source, layout);
 
     _drawSoftShadow(
       background,
@@ -297,7 +285,102 @@ class FrameRenderer {
     }
   }
 
-  static img.Image _blurredCover(img.Image source, int width, int height) {
+  static img.Image _softGlowBackground(
+    img.Image source,
+    FrameLayoutMetrics layout,
+  ) {
+    // Keep the export opaque and skip the central photo area, which is
+    // overwritten by the full-resolution source immediately afterwards.
+    final canvas = img.Image(
+      width: layout.canvasWidth,
+      height: layout.canvasHeight,
+      numChannels: 3,
+    );
+    img.fill(canvas, color: _rgb(12, 18, 14));
+
+    final cover = _blurredCoverSample(
+      source,
+      layout.canvasWidth,
+      layout.canvasHeight,
+    );
+    _paintBlurredCoverRect(
+      canvas,
+      cover,
+      x: 0,
+      y: 0,
+      width: layout.canvasWidth,
+      height: layout.photoY,
+    );
+    _paintBlurredCoverRect(
+      canvas,
+      cover,
+      x: 0,
+      y: layout.photoBottom,
+      width: layout.canvasWidth,
+      height: layout.canvasHeight - layout.photoBottom,
+    );
+    _paintBlurredCoverRect(
+      canvas,
+      cover,
+      x: 0,
+      y: layout.photoY,
+      width: layout.photoX,
+      height: layout.photoHeight,
+    );
+    _paintBlurredCoverRect(
+      canvas,
+      cover,
+      x: layout.photoRight,
+      y: layout.photoY,
+      width: layout.canvasWidth - layout.photoRight,
+      height: layout.photoHeight,
+    );
+
+    final cornerRadius = math.min(
+      layout.cornerRadius,
+      math.max(1, math.min(layout.photoWidth, layout.photoHeight) ~/ 2),
+    );
+    _paintBlurredCoverRect(
+      canvas,
+      cover,
+      x: layout.photoX,
+      y: layout.photoY,
+      width: cornerRadius,
+      height: cornerRadius,
+    );
+    _paintBlurredCoverRect(
+      canvas,
+      cover,
+      x: layout.photoRight - cornerRadius,
+      y: layout.photoY,
+      width: cornerRadius,
+      height: cornerRadius,
+    );
+    _paintBlurredCoverRect(
+      canvas,
+      cover,
+      x: layout.photoX,
+      y: layout.photoBottom - cornerRadius,
+      width: cornerRadius,
+      height: cornerRadius,
+    );
+    _paintBlurredCoverRect(
+      canvas,
+      cover,
+      x: layout.photoRight - cornerRadius,
+      y: layout.photoBottom - cornerRadius,
+      width: cornerRadius,
+      height: cornerRadius,
+    );
+
+    return canvas;
+  }
+
+  static img.Image _blurredCoverSample(
+    img.Image source,
+    int width,
+    int height,
+  ) {
     const maxBlurSide = 720;
     final largestSide = math.max(width, height);
     final scale = math.max(1, (largestSide / maxBlurSide).ceil());
@@ -308,18 +391,131 @@ class FrameRenderer {
       smallWidth,
       smallHeight,
       interpolation: img.Interpolation.linear,
-    );
-    final blurred = _fastBoxBlur(
+    ).convert(numChannels: 3);
+    return _fastBoxBlur(
       small,
       radius: math.max(2, (math.min(smallWidth, smallHeight) / 56).round()),
       passes: 2,
     );
-    return img.copyResize(
-      blurred,
-      width: width,
-      height: height,
-      interpolation: img.Interpolation.linear,
-    );
+  }
+
+  static void _paintBlurredCoverRect(
+    img.Image canvas,
+    img.Image cover, {
+    required int x,
+    required int y,
+    required int width,
+    required int height,
+  }) {
+    final startX = math.max(0, x);
+    final startY = math.max(0, y);
+    final endX = math.min(canvas.width, x + width);
+    final endY = math.min(canvas.height, y + height);
+    if (startX >= endX || startY >= endY) {
+      return;
+    }
+
+    const overlayAlpha = 116;
+    const overlayInverse = 255 - overlayAlpha;
+    const overlayR = 12;
+    const overlayG = 18;
+    const overlayB = 14;
+    final canvasBytes = canvas.toUint8List();
+    final coverBytes = cover.toUint8List();
+    final canvasStride = canvas.width * 3;
+    final coverStride = cover.width * cover.numChannels;
+    final coverMaxX = cover.width - 1;
+    final coverMaxY = cover.height - 1;
+    final stepX = canvas.width <= 1
+        ? 0
+        : (coverMaxX << 16) ~/ (canvas.width - 1);
+    final stepY = canvas.height <= 1
+        ? 0
+        : (coverMaxY << 16) ~/ (canvas.height - 1);
+
+    for (var targetY = startY; targetY < endY; targetY++) {
+      final sourceY = targetY * stepY;
+      final y0 = sourceY >> 16;
+      final y1 = math.min(coverMaxY, y0 + 1);
+      final yWeight = (sourceY >> 8) & 0xff;
+      final topOffset = y0 * coverStride;
+      final bottomOffset = y1 * coverStride;
+      var targetOffset = targetY * canvasStride + startX * 3;
+      var sourceX = startX * stepX;
+
+      for (var targetX = startX; targetX < endX; targetX++) {
+        final x0 = sourceX >> 16;
+        final x1 = math.min(coverMaxX, x0 + 1);
+        final xWeight = (sourceX >> 8) & 0xff;
+        final topLeft = topOffset + x0 * cover.numChannels;
+        final topRight = topOffset + x1 * cover.numChannels;
+        final bottomLeft = bottomOffset + x0 * cover.numChannels;
+        final bottomRight = bottomOffset + x1 * cover.numChannels;
+
+        final red = _bilinearChannel(
+          coverBytes,
+          topLeft,
+          topRight,
+          bottomLeft,
+          bottomRight,
+          xWeight,
+          yWeight,
+          0,
+        );
+        final green = _bilinearChannel(
+          coverBytes,
+          topLeft,
+          topRight,
+          bottomLeft,
+          bottomRight,
+          xWeight,
+          yWeight,
+          1,
+        );
+        final blue = _bilinearChannel(
+          coverBytes,
+          topLeft,
+          topRight,
+          bottomLeft,
+          bottomRight,
+          xWeight,
+          yWeight,
+          2,
+        );
+
+        canvasBytes[targetOffset] =
+            (red * overlayInverse + overlayR * overlayAlpha) ~/ 255;
+        canvasBytes[targetOffset + 1] =
+            (green * overlayInverse + overlayG * overlayAlpha) ~/ 255;
+        canvasBytes[targetOffset + 2] =
+            (blue * overlayInverse + overlayB * overlayAlpha) ~/ 255;
+
+        targetOffset += 3;
+        sourceX += stepX;
+      }
+    }
+  }
+
+  static int _bilinearChannel(
+    Uint8List bytes,
+    int topLeft,
+    int topRight,
+    int bottomLeft,
+    int bottomRight,
+    int xWeight,
+    int yWeight,
+    int channel,
+  ) {
+    final top =
+        bytes[topLeft + channel] +
+        (((bytes[topRight + channel] - bytes[topLeft + channel]) * xWeight) >>
+            8);
+    final bottom =
+        bytes[bottomLeft + channel] +
+        (((bytes[bottomRight + channel] - bytes[bottomLeft + channel]) *
+                xWeight) >>
+            8);
+    return top + (((bottom - top) * yWeight) >> 8);
   }
 
   static img.Image _fastBoxBlur(
@@ -332,11 +528,14 @@ class FrameRenderer {
       return source;
     }
     final safeRadius = math.min(radius, math.max(1, minSide ~/ 3));
-    final rgbaSource = source.numChannels == 4
+    final channels = source.numChannels == 4 ? 4 : 3;
+    final blurSource = source.numChannels == channels
         ? source
-        : source.convert(numChannels: 4);
+        : source.convert(numChannels: channels);
     var current = Uint8List.fromList(
-      rgbaSource.getBytes(order: img.ChannelOrder.rgba),
+      blurSource.getBytes(
+        order: channels == 4 ? img.ChannelOrder.rgba : img.ChannelOrder.rgb,
+      ),
     );
     var scratch = Uint8List(current.length);
     for (var pass = 0; pass < passes; pass++) {
@@ -346,6 +545,7 @@ class FrameRenderer {
         source.width,
         source.height,
         safeRadius,
+        channels,
       );
       _boxBlurVertical(
         scratch,
@@ -353,6 +553,7 @@ class FrameRenderer {
         source.width,
         source.height,
         safeRadius,
+        channels,
       );
     }
     return img.Image.fromBytes(
@@ -360,8 +561,8 @@ class FrameRenderer {
       height: source.height,
       bytes: current.buffer,
       bytesOffset: current.offsetInBytes,
-      numChannels: 4,
-      order: img.ChannelOrder.rgba,
+      numChannels: channels,
+      order: channels == 4 ? img.ChannelOrder.rgba : img.ChannelOrder.rgb,
     );
   }
 
@@ -371,35 +572,44 @@ class FrameRenderer {
     int width,
     int height,
     int radius,
+    int channels,
   ) {
     final window = radius * 2 + 1;
     final lastX = width - 1;
     for (var y = 0; y < height; y++) {
-      final rowOffset = y * width * 4;
+      final rowOffset = y * width * channels;
       var red = 0;
       var green = 0;
       var blue = 0;
       var alpha = 0;
       for (var x = -radius; x <= radius; x++) {
-        final offset = rowOffset + _clampIndex(x, lastX) * 4;
+        final offset = rowOffset + _clampIndex(x, lastX) * channels;
         red += source[offset];
         green += source[offset + 1];
         blue += source[offset + 2];
-        alpha += source[offset + 3];
+        if (channels == 4) {
+          alpha += source[offset + 3];
+        }
       }
       for (var x = 0; x < width; x++) {
-        final offset = rowOffset + x * 4;
+        final offset = rowOffset + x * channels;
         target[offset] = red ~/ window;
         target[offset + 1] = green ~/ window;
         target[offset + 2] = blue ~/ window;
-        target[offset + 3] = alpha ~/ window;
+        if (channels == 4) {
+          target[offset + 3] = alpha ~/ window;
+        }
 
-        final removeOffset = rowOffset + _clampIndex(x - radius, lastX) * 4;
-        final addOffset = rowOffset + _clampIndex(x + radius + 1, lastX) * 4;
+        final removeOffset =
+            rowOffset + _clampIndex(x - radius, lastX) * channels;
+        final addOffset =
+            rowOffset + _clampIndex(x + radius + 1, lastX) * channels;
         red += source[addOffset] - source[removeOffset];
         green += source[addOffset + 1] - source[removeOffset + 1];
         blue += source[addOffset + 2] - source[removeOffset + 2];
-        alpha += source[addOffset + 3] - source[removeOffset + 3];
+        if (channels == 4) {
+          alpha += source[addOffset + 3] - source[removeOffset + 3];
+        }
       }
     }
   }
@@ -410,37 +620,46 @@ class FrameRenderer {
     int width,
     int height,
     int radius,
+    int channels,
   ) {
     final window = radius * 2 + 1;
     final lastY = height - 1;
     for (var x = 0; x < width; x++) {
-      final columnOffset = x * 4;
+      final columnOffset = x * channels;
       var red = 0;
       var green = 0;
       var blue = 0;
       var alpha = 0;
       for (var y = -radius; y <= radius; y++) {
-        final offset = (_clampIndex(y, lastY) * width * 4) + columnOffset;
+        final offset =
+            (_clampIndex(y, lastY) * width * channels) + columnOffset;
         red += source[offset];
         green += source[offset + 1];
         blue += source[offset + 2];
-        alpha += source[offset + 3];
+        if (channels == 4) {
+          alpha += source[offset + 3];
+        }
       }
       for (var y = 0; y < height; y++) {
-        final offset = y * width * 4 + columnOffset;
+        final offset = y * width * channels + columnOffset;
         target[offset] = red ~/ window;
         target[offset + 1] = green ~/ window;
         target[offset + 2] = blue ~/ window;
-        target[offset + 3] = alpha ~/ window;
+        if (channels == 4) {
+          target[offset + 3] = alpha ~/ window;
+        }
 
         final removeOffset =
-            (_clampIndex(y - radius, lastY) * width * 4) + columnOffset;
+            (_clampIndex(y - radius, lastY) * width * channels) + columnOffset;
         final addOffset =
-            (_clampIndex(y + radius + 1, lastY) * width * 4) + columnOffset;
+            (_clampIndex(y + radius + 1, lastY) * width * channels) +
+            columnOffset;
         red += source[addOffset] - source[removeOffset];
         green += source[addOffset + 1] - source[removeOffset + 1];
         blue += source[addOffset + 2] - source[removeOffset + 2];
-        alpha += source[addOffset + 3] - source[removeOffset + 3];
+        if (channels == 4) {
+          alpha += source[addOffset + 3] - source[removeOffset + 3];
+        }
       }
     }
   }

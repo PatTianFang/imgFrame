@@ -1,5 +1,5 @@
 param(
-  [string]$Flutter = "D:\flutter\flutter\bin\flutter.bat"
+  [string]$Flutter = "D:\Flutter\flutter\bin\flutter.bat"
 )
 
 $ErrorActionPreference = "Stop"

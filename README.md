@@ -188,7 +188,7 @@ EXIF 字段兼容策略：
 - Flutter `3.44.0` 或更新稳定版。
 - Dart `3.12.0` 或 Flutter 自带版本。
 - Windows 构建：Visual Studio 2026，启用 Desktop development with C++。
-- Android 构建：Android Studio 或 Android Command-line Tools，安装 Android SDK、Platform SDK、Build Tools 并接受 SDK 许可证。本机已验证配置为 Android Studio `D:\Android\Android Studio`、JDK `D:\Android\Android Studio\jbr`、Android SDK `C:\Users\PatTi\AppData\Local\Android\sdk`。
+- Android 构建：Android SDK、Platform SDK、Build Tools，并接受 SDK 许可证。本机已验证 Android SDK `C:\Users\PatTi\AppData\Local\Android\sdk`。
 
 ## 常用命令
 
@@ -197,7 +197,6 @@ flutter pub get
 flutter analyze
 flutter test
 flutter run -d windows
-flutter build web --release
 flutter build windows --release
 flutter build apk --release
 ```
@@ -205,18 +204,52 @@ flutter build apk --release
 如果 Flutter 未加入 PATH，可使用本机 SDK 绝对路径：
 
 ```powershell
-& 'D:\flutter\flutter\bin\flutter.bat' analyze
-& 'D:\flutter\flutter\bin\flutter.bat' build windows --release
+& 'D:\Flutter\flutter\bin\flutter.bat' analyze
+& 'D:\Flutter\flutter\bin\flutter.bat' build windows --release
 ```
+
+## 发布打包
+
+推荐使用仓库脚本同时打包 Android APK 和 Windows zip：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\tool\build_release.ps1
+```
+
+脚本会执行 `pub get`、`analyze`、`test --no-pub`、Windows release 构建、Android release APK 构建，并刷新：
+
+```text
+dist/imgFrame-android-release.apk
+dist/imgFrame-windows-x64.zip
+```
+
+如需跳过已单独验证过的检查：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\tool\build_release.ps1 -SkipAnalyze -SkipTests
+```
+
+如需同时生成 Web 压缩包：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\tool\build_release.ps1 -BuildWeb
+```
+
+脚本默认使用 Flutter：
+
+```text
+D:\Flutter\flutter\bin\flutter.bat
+```
+
+如果路径不同，可传入 `-Flutter`。Android SDK 默认读取 `android/local.properties` 中的 `sdk.dir`，找不到时回退到 `ANDROID_HOME` / `ANDROID_SDK_ROOT`，也可通过 `-AndroidSdk` 覆盖。JDK 优先使用 `.tools/jdk/` 下的便携 JDK，也可通过 `-JavaHome` 覆盖。脚本会设置项目内 `PUB_CACHE=.tools/pub-cache`，减少 Windows 跨盘缓存导致的 Android/Kotlin 构建问题。
 
 ## Android 打包
 
-本项目当前 Android 构建使用 Android Gradle Plugin `8.13.1` 和 Kotlin Gradle Plugin `2.3.20`。由于项目位于 `F:` 盘，而 Windows 默认 Pub cache 通常位于 `C:` 盘，Kotlin 增量编译可能遇到跨盘相对路径问题；建议 Android 打包时使用项目内的本地 Pub cache。
+本项目当前 Android 构建使用 Android Gradle Plugin `8.13.1` 和 Kotlin Gradle Plugin `2.3.20`。Flutter 3.44 构建时会提示 Kotlin Gradle Plugin 未来版本兼容性警告；当前版本仍可成功构建，后续升级 Flutter 或插件时应按 Flutter 官方迁移指引迁移到 Built-in Kotlin。
 
 首次构建前确认 Android SDK 和许可证：
 
 ```powershell
-$env:JAVA_HOME = 'D:\Android\Android Studio\jbr'
 $env:ANDROID_HOME = 'C:\Users\PatTi\AppData\Local\Android\sdk'
 $env:ANDROID_SDK_ROOT = $env:ANDROID_HOME
 
@@ -224,10 +257,9 @@ $env:ANDROID_SDK_ROOT = $env:ANDROID_HOME
 & "$env:ANDROID_HOME\cmdline-tools\latest\bin\sdkmanager.bat" --licenses
 ```
 
-打包 APK：
+手动打包 APK：
 
 ```powershell
-$env:JAVA_HOME = 'D:\Android\Android Studio\jbr'
 $env:ANDROID_HOME = 'C:\Users\PatTi\AppData\Local\Android\sdk'
 $env:ANDROID_SDK_ROOT = $env:ANDROID_HOME
 $env:PUB_CACHE = "$PWD\.tools\pub-cache"
@@ -239,12 +271,6 @@ New-Item -ItemType Directory -Force -Path 'dist' | Out-Null
 Copy-Item -LiteralPath 'build\app\outputs\flutter-apk\app-release.apk' -Destination 'dist\imgFrame-android-release.apk' -Force
 ```
 
-如果本机默认 Pub cache 已经下载过依赖，也可以先同步到项目内缓存，减少重新下载时间：
-
-```powershell
-robocopy "$env:LOCALAPPDATA\Pub\Cache" "$PWD\.tools\pub-cache" /E /MT:16 /R:2 /W:2 /XD _temp
-```
-
 当前 APK 使用 `android/app/build.gradle.kts` 中的 debug 签名配置，仅适合本地安装测试。上架应用商店前应配置正式签名，并使用 App Bundle：
 
 ```powershell
@@ -253,19 +279,15 @@ robocopy "$env:LOCALAPPDATA\Pub\Cache" "$PWD\.tools\pub-cache" /E /MT:16 /R:2 /W
 
 Android 导出照片会写入系统媒体库 `Pictures/imgFrame`。Android 10 及以上通过 `MediaStore` 写入，不需要用户手动选择保存文件；Android 9 及以下需要 `WRITE_EXTERNAL_STORAGE` 权限。
 
+本仓库提供了便携工具链安装脚本，会把 JDK 和 Android SDK 下载到 `.tools/`：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\tool\install_android_toolchain.ps1
+```
+
+该脚本需要能访问 Adoptium 和 Google Android Repository。
+
 ## 构建产物
-
-Web Release 构建后，浏览器静态资源目录位于：
-
-```text
-build/web/
-```
-
-打包到分发目录后的 Web 压缩包位于：
-
-```text
-dist/imgFrame-web.zip
-```
 
 Windows Release 构建后，应用目录位于：
 
@@ -273,7 +295,11 @@ Windows Release 构建后，应用目录位于：
 build/windows/x64/runner/Release/
 ```
 
-其中 `img_frame.exe` 需要和同目录下的 DLL、`data/` 文件夹一起分发。
+其中 `img_frame.exe` 需要和同目录下的 DLL、`data/` 文件夹一起分发；发布脚本会压缩为：
+
+```text
+dist/imgFrame-windows-x64.zip
+```
 
 Windows 构建如果提示缺少 symlink support，需要开启系统开发者模式：
 
@@ -287,40 +313,22 @@ Android Release 构建后，APK 默认位于：
 build/app/outputs/flutter-apk/app-release.apk
 ```
 
-复制到分发目录后的 APK 位于：
+发布脚本会复制为：
 
 ```text
 dist/imgFrame-android-release.apk
 ```
 
-复制到分发目录后的 Windows 压缩包位于：
-
-```text
-dist/imgFrame-windows-x64.zip
-```
-
-本次已实际生成：
+Web 不是默认发布目标。需要时可通过 `-BuildWeb` 生成：
 
 ```text
 build/web
-build/windows/x64/runner/Release
-build/app/outputs/flutter-apk/app-release.apk
 dist/imgFrame-web.zip
-dist/imgFrame-windows-x64.zip
-dist/imgFrame-android-release.apk
 ```
 
 最近一次本机打包结果：
 
 ```text
-dist/imgFrame-android-release.apk  58,178,983 bytes  2026-05-24 18:12
-dist/imgFrame-windows-x64.zip      13,772,193 bytes  2026-05-24 18:15
+dist/imgFrame-android-release.apk  58,221,363 bytes  2026-05-25 10:59
+dist/imgFrame-windows-x64.zip      13,772,231 bytes  2026-05-25 11:01
 ```
-
-本仓库提供了便携工具链安装脚本，会把 JDK 和 Android SDK 下载到 `.tools/`，不写入仓库：
-
-```powershell
-powershell -ExecutionPolicy Bypass -File .\tool\install_android_toolchain.ps1
-```
-
-该脚本需要能访问 Adoptium 和 Google Android Repository。
