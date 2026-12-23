@@ -1,10 +1,10 @@
 # Project-level configuration.
 cmake_minimum_required(VERSION 3.14)
-project(img_frame LANGUAGES CXX)
+project(FrameStudio LANGUAGES CXX)
 
 # The name of the executable created for the application. Change this to change
 # the on-disk name of your application.
-set(BINARY_NAME "img_frame")
+set(BINARY_NAME "FrameStudio")
 
 # Explicitly opt in to modern CMake behaviors to avoid warnings with recent
 # versions of CMake.
@@ -106,3 +106,20 @@ install(DIRECTORY "${PROJECT_BUILD_DIR}/${FLUTTER_ASSET_DIR_NAME}"
 install(FILES "${AOT_LIBRARY}" DESTINATION "${INSTALL_BUNDLE_DATA_DIR}"
   CONFIGURATIONS Profile;Release
   COMPONENT Runtime)
+
+# Bundle the app-local Visual C++ runtime for PCs without Visual Studio.
+set(CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS_SKIP TRUE)
+include(InstallRequiredSystemLibraries)
+list(FILTER CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS INCLUDE REGEX "/(msvcp140|vcruntime140(_1)?)[.]dll$")
+install(FILES ${CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS} DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
+  CONFIGURATIONS Release COMPONENT Runtime)
+
+# Package only after Flutter has installed the plugins, assets and AOT library.
+install(CODE "
+  if(CMAKE_INSTALL_CONFIG_NAME STREQUAL \"Release\")
+    set(bundle_dir \"$<TARGET_FILE_DIR:${BINARY_NAME}>\")
+    set(portable_dir \"${PROJECT_BUILD_DIR}windows/portable\")
+    include(\"${CMAKE_CURRENT_SOURCE_DIR}/portable/package.cmake\")
+  endif()
+" COMPONENT Runtime)
+

@@ -1,51 +1,68 @@
+# Flutter / Dart
 .dart_tool/
 .flutter-plugins
 .flutter-plugins-dependencies
 .packages
 .pub/
+.pub-cache/
 build/
-.tools/
-dist/
+coverage/
+**/doc/api/
+app.*.symbols
+app.*.map.json
 
-# Logs and local caches
+# IDE / editor
+.idea/
+.vscode/
+*.iml
+*.ipr
+*.iws
+
+# OS metadata
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Logs and temporary files
 *.log
-*.hprof
-.gradle/
-**/.gradle/
-.kotlin/
-**/.kotlin/
+*.tmp
+*.temp
+*.swp
+*.swo
+*~
+pyout.txt
 
+# Android
 android/.gradle/
+android/.kotlin/
+android/captures/
 android/local.properties
-android/app/debug
-android/app/profile
-android/app/release
 android/key.properties
-
-# Android build/signing artifacts
+android/app/debug/
+android/app/profile/
+android/app/release/
+android/app/src/main/java/io/flutter/plugins/GeneratedPluginRegistrant.java
 *.apk
 *.aab
 *.apks
 *.jks
 *.keystore
-captures/
 
+# Apple / Linux build artifacts
 ios/Flutter/Flutter.framework
 ios/Flutter/Flutter.podspec
 ios/Pods/
 ios/Runner.xcworkspace/
-
 macos/Flutter/ephemeral/
 macos/Pods/
 macos/Runner.xcworkspace/
-
 linux/flutter/ephemeral/
+
+# Windows
 windows/flutter/ephemeral/
-
-.idea/
-.vscode/
-*.iml
-
-# OS metadata
-.DS_Store
-Thumbs.db
+windows/runner/x64/
+windows/runner/x86/
+*.suo
+*.user
+*.userosscache
+*.sln.docstates

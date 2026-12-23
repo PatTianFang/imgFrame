@@ -1,11 +1,11 @@
 {
-    "name": "imgFrame",
-    "short_name": "imgFrame",
+    "name": "light_frame_studio",
+    "short_name": "light_frame_studio",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#0175C2",
     "theme_color": "#0175C2",
-    "description": "A cross-platform Flutter photo frame tool.",
+    "description": "A new Flutter project.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [
