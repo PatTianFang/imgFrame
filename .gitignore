@@ -66,3 +66,6 @@ windows/runner/x86/
 *.user
 *.userosscache
 *.sln.docstates
+
+# Local task notes (never publish)
+Problems/
